@@ -211,6 +211,11 @@ func findModule(path string) (module *Module, basePath string, extraPath []strin
 //----------------------------------------------------------------------------------------------------------------------------//
 
 func (proc *ProcOptions) reply(result any, code int, err error) {
+	if ra, ok := result.(*readyAnswer); ok && err == nil {
+		proc.replyReadyAnswer(ra, code) // ResultTuner уже выполнен при сборке
+		return
+	}
+
 	if proc.Info.ResultTuner != nil {
 		result, code, err = proc.Info.ResultTuner(proc, result, code, err)
 	}

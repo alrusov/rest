@@ -54,6 +54,9 @@ type (
 		Params        Params          `json:"params"`
 		Tokens        []*Token        `json:"tokens"`
 		CacheLifetime config.Duration `json:"cacheLifetime"` // Время жизни кэша, если 0, то не использовать
+		// Кэшировать готовый ответ (JSON в gzip), а не объект: сериализация и сжатие -- один раз на запись кэша.
+		// ResultTuner выполняется один раз при заполнении записи, поэтому ответ не должен зависеть от запроса сверх ключа кэша
+		CacheReadyAnswer bool `json:"cacheReadyAnswer,omitempty"`
 	}
 
 	Token struct {

@@ -174,6 +174,11 @@ func (proc *ProcOptions) Get() (result any, code int, err error) {
 		lifetime := proc.ChainLocal.CacheLifetime
 
 		if completed && isCacheable(code, err) {
+			if proc.ChainLocal.CacheReadyAnswer {
+				// Готовый ответ отдается и заполнившему кэш: объект выборки больше не нужен
+				result, code = proc.makeReadyAnswer(result, code, err)
+			}
+
 			cd = cachedData{
 				headers: maps.Clone(proc.ExtraHeaders),
 				result:  result,
