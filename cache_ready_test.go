@@ -454,3 +454,63 @@ func reportPeak(b *testing.B) {
 	runtime.ReadMemStats(&m)
 	b.ReportMetric(float64(m.HeapSys)/(1<<20), "heapsys-MB")
 }
+
+//----------------------------------------------------------------------------------------------------------------------------//
+
+// Ответ не стал готовым после ResultTuner: тюнер выполняется один раз на запись, ответ клиенту тот же, что без режима
+func TestReadyAnswerTunerOnce(t *testing.T) {
+	tests := []struct {
+		name string
+		tune func(result any, code int) (any, int, error)
+	}{
+		{"nil slice", func(result any, code int) (any, int, error) { return []int(nil), 0, nil }},
+		{"no content", func(result any, code int) (any, int, error) { return result, http.StatusNoContent, nil }},
+		{"tuner error", func(result any, code int) (any, int, error) { return nil, http.StatusBadRequest, fmt.Errorf("bad") }},
+		{"not 2xx", func(result any, code int) (any, int, error) { return result, http.StatusAccepted + 100, nil }},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			run := func(ready bool) (statuses []int, bodies []string, tunes int) {
+				useTestCache(t)
+
+				info := &Info{
+					Before: func(proc *ProcOptions) (any, int, error) { return rjElems(3), 0, nil },
+					ResultTuner: func(proc *ProcOptions, result0 any, code0 int, err0 error) (any, int, error) {
+						tunes++
+						if err0 != nil {
+							return result0, code0, err0
+						}
+						return tc.tune(result0, code0)
+					},
+				}
+
+				for range 2 {
+					proc := newCachedProc(info, "a", "")
+					proc.LogFacility = Log
+					proc.ChainLocal.CacheReadyAnswer = ready
+					w := httptest.NewRecorder()
+					proc.W = w
+
+					result, code, err := proc.Get()
+					proc.reply(result, code, err)
+
+					statuses = append(statuses, w.Code)
+					bodies = append(bodies, w.Body.String())
+				}
+				return
+			}
+
+			s0, b0, t0 := run(false)
+			s1, b1, t1 := run(true)
+
+			if fmt.Sprint(s0, b0) != fmt.Sprint(s1, b1) {
+				t.Errorf("reply differs: got %v %q, expected %v %q", s1, b1, s0, b0)
+			}
+			// без режима тюнер вызывается на каждый ответ, с режимом -- один раз на запись
+			if t0 != 2 || t1 != 1 {
+				t.Errorf("tunes: got %d (ready) and %d (plain), expected 1 and 2", t1, t0)
+			}
+		})
+	}
+}

@@ -29,6 +29,14 @@ type (
 		hash string // sha512 JSON (hex), если у цепочки FlagResponseHashed
 	}
 
+	// Результат после ResultTuner, когда готовый ответ не собран: кэшируется по-старому (объектом),
+	// но тюнер уже выполнен, и reply не должен вызывать его повторно
+	tunedResult struct {
+		result any
+		code   int
+		err    error
+	}
+
 	countWriter struct {
 		w io.Writer
 		n int
@@ -53,9 +61,9 @@ func (proc *ProcOptions) withResponseHash() bool {
 	return proc.Chain != nil && proc.ChainLocal.Params.Flags&path.FlagResponseHashed != 0
 }
 
-// Собрать готовый ответ из результата get. Если ответ не JSON 2xx с данными, возвращается исходный результат,
-// и он кэшируется по-старому: ResultTuner для него выполнится в reply, как раньше.
-// Ошибка сериализации -- тоже исходный результат: reply повторит сериализацию и вернет ошибку клиенту.
+// Собрать готовый ответ из результата get. Если ответ не JSON 2xx с данными, он кэшируется по-старому (объектом).
+// Если ResultTuner уже выполнен, объект возвращается в *tunedResult, и reply повторно тюнер не вызывает.
+// Ошибка сериализации -- тоже объект: reply повторит сериализацию и вернет ошибку клиенту.
 func (proc *ProcOptions) makeReadyAnswer(result0 any, code0 int, err0 error) (result any, code int) {
 	result, code = result0, code0
 
@@ -64,12 +72,21 @@ func (proc *ProcOptions) makeReadyAnswer(result0 any, code0 int, err0 error) (re
 	}
 
 	res, c, err := result0, code0, err0
+	tuned := false
 	if proc.Info != nil && proc.Info.ResultTuner != nil {
 		res, c, err = proc.Info.ResultTuner(proc, res, c, err)
+		tuned = true
+	}
+
+	notReady := func() (any, int) {
+		if !tuned {
+			return result0, code0
+		}
+		return &tunedResult{result: res, code: c, err: err}, c
 	}
 
 	if err != nil || c < 0 || (c != 0 && c/100 != 2) || c == http.StatusNoContent || isNilResult(res) {
-		return
+		return notReady()
 	}
 
 	if c == 0 {
@@ -79,7 +96,7 @@ func (proc *ProcOptions) makeReadyAnswer(result0 any, code0 int, err0 error) (re
 	ra, err := buildReadyAnswer(res, proc.withResponseHash())
 	if err != nil {
 		proc.LogFacility.Message(log.NOTICE, "[%d] ready answer: %s", proc.ID, err)
-		return
+		return notReady()
 	}
 
 	return ra, c

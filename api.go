@@ -216,7 +216,9 @@ func (proc *ProcOptions) reply(result any, code int, err error) {
 		return
 	}
 
-	if proc.Info.ResultTuner != nil {
+	if tr, ok := result.(*tunedResult); ok && err == nil {
+		result, code, err = tr.result, tr.code, tr.err // ResultTuner уже выполнен при сборке
+	} else if proc.Info.ResultTuner != nil {
 		result, code, err = proc.Info.ResultTuner(proc, result, code, err)
 	}
 
