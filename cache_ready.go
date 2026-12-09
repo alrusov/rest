@@ -78,11 +78,14 @@ func (proc *ProcOptions) makeReadyAnswer(result0 any, code0 int, err0 error) (re
 		tuned = true
 	}
 
+	// Результат тюнера фиксируем отдельно: ниже err переиспользуется для ошибки сборки, а в *tunedResult нужна ошибка тюнера
+	tunedRes, tunedCode, tunedErr := res, c, err
+
 	notReady := func() (any, int) {
 		if !tuned {
 			return result0, code0
 		}
-		return &tunedResult{result: res, code: c, err: err}, c
+		return &tunedResult{result: tunedRes, code: tunedCode, err: tunedErr}, tunedCode
 	}
 
 	if err != nil || c < 0 || (c != 0 && c/100 != 2) || c == http.StatusNoContent || isNilResult(res) {
@@ -93,9 +96,9 @@ func (proc *ProcOptions) makeReadyAnswer(result0 any, code0 int, err0 error) (re
 		c = http.StatusOK
 	}
 
-	ra, err := buildReadyAnswer(res, proc.withResponseHash())
-	if err != nil {
-		proc.LogFacility.Message(log.NOTICE, "[%d] ready answer: %s", proc.ID, err)
+	ra, buildErr := buildReadyAnswer(res, proc.withResponseHash())
+	if buildErr != nil {
+		proc.LogFacility.Message(log.NOTICE, "[%d] ready answer: %s", proc.ID, buildErr)
 		return notReady()
 	}
 

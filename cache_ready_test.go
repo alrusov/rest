@@ -514,3 +514,28 @@ func TestReadyAnswerTunerOnce(t *testing.T) {
 		})
 	}
 }
+
+//----------------------------------------------------------------------------------------------------------------------------//
+
+// Ошибка сборки готового ответа не подменяет в *tunedResult результат тюнера: err остается ошибкой тюнера (здесь nil)
+func TestReadyAnswerTunedResultKeepsTunerError(t *testing.T) {
+	proc := newCachedProc(&Info{
+		ResultTuner: func(proc *ProcOptions, result0 any, code0 int, err0 error) (any, int, error) {
+			return make(chan int), http.StatusOK, nil // JSON из канала не собирается
+		},
+	}, "a", "")
+	proc.LogFacility = Log
+
+	result, code := proc.makeReadyAnswer(rjElems(1), 0, nil)
+
+	tr, ok := result.(*tunedResult)
+	if !ok {
+		t.Fatalf("got %T, expected *tunedResult", result)
+	}
+	if tr.err != nil {
+		t.Errorf("tunedResult.err: got %v, expected nil (ошибка тюнера, не сборки)", tr.err)
+	}
+	if tr.code != http.StatusOK || code != http.StatusOK {
+		t.Errorf("code: got %d/%d, expected %d", tr.code, code, http.StatusOK)
+	}
+}
